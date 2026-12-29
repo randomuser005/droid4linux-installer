@@ -1,0 +1,362 @@
+#include "installer.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLockFile>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QStorageInfo>
+#include <QTemporaryFile>
+#include <QThread>
+#include <QVersionNumber>
+#include <stdexcept>
+
+namespace {
+const QString repo = "randomuser005/droid4linux";
+const QString asset = "droid4linux-x86_64.AppImage";
+const QString api = "https://api.github.com/repos/" + repo + "/releases/latest";
+const QString config = "/installation.json";
+const QString manager = "/droid4linux-installer";
+
+struct Image {
+    QString directory, variant, hash;
+    qint64 bytes;
+    QString filename() const {
+        return "Bliss-v16.9.7-x86_64-OFFICIAL-" + variant + "-20241011.iso";
+    }
+    QString url() const {
+        return "https://downloads.sourceforge.net/project/blissos-x86/Official/BlissOS16/"
+            + directory + "/Generic/" + filename();
+    }
+};
+
+const Image foss{"FOSS", "foss", "735cb962ec6bd92b62eb82a812831a38d79a0dfdf12b7973d2d0f7ab001ba68e", 2342518784};
+const Image gapps{"Gapps", "gapps", "17137711fb42236640ac6fe4421fcb3bd15710065fcf75c20807c018f42e3751", 2429550592};
+
+[[noreturn]] void fail(const QString &message) {
+    throw std::runtime_error(message.toStdString());
+}
+
+void checkCancel() {
+    if (QThread::currentThread()->isInterruptionRequested())
+        fail("Cancelled.");
+}
+
+QString dataDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+}
+
+void mkdir(const QString &dir) {
+    if (!QDir().mkpath(dir))
+        fail("Cannot create " + dir);
+}
+
+void save(const QString &path, const QByteArray &data, bool executable = false) {
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size())
+        fail("Cannot write " + path + ". " + file.errorString());
+    if (executable && !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner))
+        fail("Cannot mark executable: " + path);
+    if (!file.commit())
+        fail("Cannot save " + path + ". " + file.errorString());
+}
+
+QByteArray read(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        fail("Cannot read " + path);
+    return file.readAll();
+}
+
+void execute(QProcess &process, const QString &tool, const QStringList &args, int seconds,
+             std::function<void()> tick = {}) {
+    process.start(tool, args);
+    if (!process.waitForStarted(5000))
+        fail("Cannot start " + tool + ". Check that it is installed.");
+    QElapsedTimer timer;
+    timer.start();
+    while (!process.waitForFinished(150) && process.state() != QProcess::NotRunning) {
+        if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() > seconds * 1000LL) {
+            process.kill();
+            process.waitForFinished(3000);
+            checkCancel();
+            fail(tool + " timed out.");
+        }
+        if (tick)
+            tick();
+    }
+    checkCancel();
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        fail(tool + " failed. " + QString::fromUtf8(process.readAllStandardError()).trimmed().left(600));
+}
+
+void download(const QString &url, const QString &path, qint64 size, const QString &title,
+              const Progress &progress, int timeout) {
+    progress(title, -1);
+    QProcess curl;
+    // Ignore user curl configuration and allow HTTPS redirects only.
+    execute(curl, "curl", {"-q", "--fail", "--silent", "--show-error", "--location",
+        "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "8",
+        "--speed-limit", "1024", "--speed-time", "45", "--max-filesize", QString::number(size),
+        "--user-agent", "droid4linux-installer/" INSTALLER_VERSION, "--output", path, url},
+        timeout, [&] {
+            const qint64 bytes = QFileInfo(path).size();
+            progress(title + QString(" (%1 MiB)").arg(bytes / 1048576),
+                     int(qMin<qint64>(99, bytes * 100 / size)));
+        });
+}
+
+QString digest(QFile &in, const Progress &progress, QFile *copy = nullptr) {
+    if (!in.open(QIODevice::ReadOnly) || in.size() <= 0)
+        fail("Cannot read " + in.fileName());
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    int last = -1;
+    while (!in.atEnd()) {
+        checkCancel();
+        const QByteArray chunk = in.read(1024 * 1024);
+        if (chunk.isEmpty())
+            fail("Failed to read " + in.fileName());
+        hash.addData(chunk);
+        if (copy && copy->write(chunk) != chunk.size())
+            fail("Cannot copy the ISO. " + copy->errorString());
+        int percent = int(100 * in.pos() / qMax<qint64>(1, in.size()));
+        if (percent != last) {
+            last = percent;
+            progress(copy ? "Copying local ISO…" : "Verifying SHA-256…", percent);
+        }
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+void validateImage(const QString &path) {
+    QFile image(path);
+    if (!image.open(QIODevice::ReadOnly) || !image.seek(32769) || image.read(5) != "CD001")
+        fail("Choose an ISO 9660 image of Bliss OS.");
+    QProcess tar;
+    execute(tar, "bsdtar", {"-tf", path, "kernel", "initrd.img"}, 90);
+    const auto contents = tar.readAllStandardOutput().split('\n');
+    if (!contents.contains("kernel") || !contents.contains("initrd.img"))
+        fail("Incompatible ISO. Expected kernel and initrd.img at the root.");
+}
+
+QString prepareImage(const Options &opt, const Progress &progress) {
+    const QString dir = baseDir() + "/images/";
+    mkdir(dir);
+    const bool local = !opt.iso.isEmpty();
+    const Image &image = opt.source == "gapps" ? gapps : foss;
+    if (!local) {
+        QFile cached(dir + image.hash + ".iso");
+        if (cached.exists() && digest(cached, progress) == image.hash) {
+            validateImage(cached.fileName());
+            return cached.fileName();
+        }
+        if (opt.offline)
+            fail("No verified cached image. Select a local ISO or enable downloads.");
+    }
+    const qint64 needed = local ? QFileInfo(opt.iso).size() : image.bytes;
+    const qint64 available = QStorageInfo(dir).bytesAvailable();
+    if (available >= 0 && available < needed + 64 * 1024 * 1024)
+        fail("Not enough free space to store the ISO. Free up space and try again.");
+    QTemporaryFile stage(dir + ".image-XXXXXX");
+    if (!stage.open())
+        fail("Cannot stage ISO. " + stage.errorString());
+    QString hash;
+    if (local) {
+        if (!QFileInfo(opt.iso).isFile())
+            fail("Choose a readable local ISO file.");
+        validateImage(opt.iso);
+        QFile input(opt.iso);
+        hash = digest(input, progress, &stage);
+        if (!stage.flush())
+            fail("Cannot save the ISO. Check available space.");
+        stage.close();
+    } else {
+        stage.close();
+        download(image.url(), stage.fileName(), image.bytes,
+                 "Downloading " + image.filename(), progress, 7200);
+        QFile input(stage.fileName());
+        hash = digest(input, progress);
+        if (hash != image.hash)
+            fail("Bliss OS checksum mismatch. The download was discarded.");
+    }
+    validateImage(stage.fileName());
+    const QString path = dir + hash + ".iso";
+    if (::rename(QFile::encodeName(stage.fileName()).constData(), QFile::encodeName(path).constData()) != 0)
+        fail("Cannot save the verified ISO.");
+    stage.setAutoRemove(false);
+    return path;
+}
+
+QString binary(const QString &version) {
+    static const QRegularExpression format(R"(^[0-9]+[.][0-9]+[.][0-9]+$)");
+    if (!format.match(version).hasMatch())
+        fail("Invalid emulator version.");
+    return baseDir() + "/bin/" + version + "/" + asset;
+}
+
+void deploy(const QString &version, const QByteArray &bytes, const QString &sha,
+            const Progress &progress) {
+    progress("Verifying droid4linux " + version + "…", -1);
+    if (QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() != sha.toLatin1())
+        fail("Emulator checksum mismatch. The previous installation is unchanged.");
+    const auto dest = binary(version);
+    mkdir(QFileInfo(dest).absolutePath());
+    QTemporaryDir test(baseDir() + "/.smoke-XXXXXX");
+    if (!test.isValid())
+        fail("Cannot prepare the emulator for testing.");
+    const auto path = test.filePath(asset);
+    save(path, bytes, true);
+    QProcess smoke;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("QT_QPA_PLATFORM", "offscreen");
+    env.insert("QT_QUICK_BACKEND", "software");
+    smoke.setProcessEnvironment(env);
+    execute(smoke, path, {"--appimage-extract-and-run", "--smoke-test"}, 25);
+    save(dest, bytes, true);
+}
+
+QString update(QJsonObject &state, const Progress &progress) {
+    QTemporaryFile metadata(baseDir() + "/.release-XXXXXX");
+    if (!metadata.open())
+        fail("Cannot prepare the GitHub release check.");
+    metadata.close();
+    download(api, metadata.fileName(), 2000000, "Checking GitHub for emulator updates…", progress, 12);
+    const auto release = QJsonDocument::fromJson(read(metadata.fileName())).object();
+    const auto tag = release["tag_name"].toString();
+    const auto version = tag.mid(1);
+    const auto current = state["version"].toString();
+    if (!tag.startsWith('v') || release["draft"].toBool(true) || release["prerelease"].toBool(true))
+        fail("Expected a published GitHub release.");
+    binary(version);
+    binary(current);
+    if (QVersionNumber::fromString(version) <= QVersionNumber::fromString(current))
+        return "droid4linux " + current + " is up to date.";
+    for (const auto &item : release["assets"].toArray()) {
+        const auto file = item.toObject();
+        if (file["name"].toString() != asset)
+            continue;
+        const QString sha = file["digest"].toString();
+        if (!QRegularExpression("^sha256:[0-9a-f]{64}$").match(sha).hasMatch())
+            fail("The GitHub release has no valid SHA-256 digest.");
+        QTemporaryFile bundle(baseDir() + "/.update-XXXXXX");
+        if (!bundle.open())
+            fail("Cannot stage the emulator update.");
+        bundle.close();
+        const auto url = "https://github.com/" + repo + "/releases/download/" + tag + "/" + asset;
+        download(url, bundle.fileName(), 256 * 1024 * 1024, "Downloading droid4linux " + version, progress, 180);
+        deploy(version, read(bundle.fileName()), sha.mid(7), progress);
+        state["version"] = version;
+        return "Updated droid4linux to " + version + ".";
+    }
+    fail("The latest release does not contain " + asset + ".");
+}
+
+void installLauncher() {
+    const auto path = baseDir() + manager;
+    save(path, read(QCoreApplication::applicationFilePath()), true);
+    const QString dir = dataDir() + "/applications";
+    mkdir(dir);
+    auto quoted = path;
+    if (quoted.contains('\n') || quoted.contains('\r'))
+        fail("Invalid application directory.");
+    quoted.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`")
+        .replace("%", "%%").replace("\\", "\\\\");
+    save(dir + "/io.github.randomuser005.droid4linux.desktop",
+        ("[Desktop Entry]\nType=Application\nName=droid4linux\nComment=Run Bliss OS in Live mode\n"
+         "Icon=computer\nCategories=System;Emulator;\nTerminal=false\nExec=\"" + quoted + "\" launch\n").toUtf8());
+}
+}
+
+QString baseDir() {
+    return dataDir() + "/droid4linux";
+}
+
+QJsonObject installed() {
+    const auto path = baseDir() + config;
+    if (!QFileInfo::exists(path))
+        return {};
+    auto state = QJsonDocument::fromJson(read(path)).object();
+    binary(state["version"].toString());
+    return state;
+}
+
+QString run(const Options &opt, const Progress &progress) {
+    mkdir(baseDir());
+    QLockFile lock(baseDir() + "/installer.lock");
+    if (!lock.tryLock())
+        fail("Another installation or update is in progress.");
+    auto state = installed();
+    QString message;
+    if (opt.command == "install") {
+        const auto image = prepareImage(opt, progress);
+        const auto version = state["version"].toString();
+        if (version.isEmpty() || QVersionNumber::fromString(version) <= QVersionNumber::fromString(BUNDLE_VERSION)) {
+            deploy(BUNDLE_VERSION, read(":/emulator"), BUNDLE_SHA, progress);
+            state["version"] = BUNDLE_VERSION;
+        }
+        state["iso"] = image;
+        state["source"] = opt.iso.isEmpty() ? opt.source : "local";
+        state["automatic"] = opt.automatic;
+        state["memory"] = opt.memory;
+        state["cores"] = opt.cores;
+        state["venus"] = opt.venus;
+        state["separate"] = opt.separate;
+        state["checked"] = 0;
+        QString warning;
+        if (opt.automatic && !opt.offline) {
+            try {
+                update(state, progress);
+                state["checked"] = QDateTime::currentSecsSinceEpoch();
+            } catch (const std::exception &e) {
+                checkCancel();
+                warning = " Update check skipped. " + QString::fromUtf8(e.what());
+            }
+        }
+        installLauncher();
+        message = "Installed droid4linux " + state["version"].toString() + "." + warning;
+    } else {
+        if (state.isEmpty())
+            fail("Install droid4linux first.");
+        message = update(state, progress);
+        state["checked"] = QDateTime::currentSecsSinceEpoch();
+    }
+    save(baseDir() + config, QJsonDocument(state).toJson());
+    return message;
+}
+
+int launch(const Progress &progress, bool offline) {
+    auto state = installed();
+    if (state.isEmpty())
+        fail("Install droid4linux first.");
+    if (!offline && state["automatic"].toBool()
+        && QDateTime::currentSecsSinceEpoch() - state["checked"].toInteger() >= 86400) {
+        try {
+            Options check;
+            check.command = "update";
+            progress(run(check, progress), 100);
+            state = installed();
+        } catch (const std::exception &e) {
+            progress("Update skipped. " + QString::fromUtf8(e.what()), -1);
+        }
+    }
+    const QString path = binary(state["version"].toString());
+    const auto iso = state["iso"].toString();
+    if (!QFileInfo::exists(iso) || !QFileInfo(path).isExecutable())
+        fail("Missing installation files. Please reinstall.");
+    QStringList args{"--appimage-extract-and-run", "--iso", iso,
+                     "--memory", QString::number(state["memory"].toInt(4)),
+                     "--cores", QString::number(state["cores"].toInt(4))};
+    if (state["venus"].toBool())
+        args << "--venus";
+    if (state["separate"].toBool())
+        args << "--separate";
+    return QProcess::execute(path, args);
+}
