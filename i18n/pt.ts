@@ -378,8 +378,8 @@
         <translation>Execute sem argumentos para abrir o instalador gráfico. Sessões Live descartam os dados ao encerrar.</translation>
     </message>
     <message>
-        <source>diagnose, install, update, launch or status</source>
-        <translation>diagnose, install, update, launch ou status</translation>
+        <source>diagnose, install, update, launch, status or uninstall</source>
+        <translation>diagnose, install, update, launch, status ou uninstall</translation>
     </message>
     <message>
         <source>Guest RAM in GiB (2–16, default: recommended).</source>
@@ -720,6 +720,62 @@ Abra o gerenciador e escolha Instalar Android para manter seus apps e arquivos. 
     <message>
         <source> failed. </source>
         <translation> falhou. </translation>
+    </message>
+    <message>
+        <source>No managed installation found.</source>
+        <translation>Nenhuma instalação gerenciada encontrada.</translation>
+    </message>
+    <message>
+        <source>Close the manager and all players before uninstalling.</source>
+        <translation>Feche o gerenciador e todas as janelas do emulador antes de desinstalar.</translation>
+    </message>
+    <message>
+        <source>Could not remove %1.</source>
+        <translation>Não foi possível remover %1.</translation>
+    </message>
+    <message>
+        <source>Uninstalled. Images, instances and disks were kept in %1.</source>
+        <translation>Desinstalação concluída. Imagens, instâncias e discos foram mantidos em %1.</translation>
+    </message>
+    <message>
+        <source>Uninstalled droid4linux and removed its images, instances and disks.</source>
+        <translation>O droid4linux foi desinstalado e suas imagens, instâncias e discos foram removidos.</translation>
+    </message>
+    <message>
+        <source>Keep images, instances and disks when uninstalling (default).</source>
+        <translation>Manter imagens, instâncias e discos na desinstalação (padrão).</translation>
+    </message>
+    <message>
+        <source>Permanently delete managed images, instances and disks when uninstalling.</source>
+        <translation>Excluir permanentemente as imagens, instâncias e discos gerenciados ao desinstalar.</translation>
+    </message>
+    <message>
+        <source>Uninstall…</source>
+        <translation>Desinstalar…</translation>
+    </message>
+    <message>
+        <source>Uninstall droid4linux and remove its menu entries?</source>
+        <translation>Desinstalar o droid4linux e remover seus atalhos do menu?</translation>
+    </message>
+    <message>
+        <source>Keep Android images, instances, disks and snapshots</source>
+        <translation>Manter imagens do Android, instâncias, discos e pontos salvos</translation>
+    </message>
+    <message>
+        <source>Uninstall</source>
+        <translation>Desinstalar</translation>
+    </message>
+    <message>
+        <source>Your Android data will be available when you reinstall.</source>
+        <translation>Seus dados do Android estarão disponíveis ao reinstalar.</translation>
+    </message>
+    <message>
+        <source>All managed Android apps, files, disks and snapshots will be permanently deleted.</source>
+        <translation>Todos os apps, arquivos, discos e pontos salvos do Android gerenciados pelo programa serão excluídos permanentemente.</translation>
+    </message>
+    <message>
+        <source>Uninstall and delete data</source>
+        <translation>Desinstalar e excluir dados</translation>
     </message>
 </context>
 </TS>

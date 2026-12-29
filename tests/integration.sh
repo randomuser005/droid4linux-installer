@@ -5,6 +5,9 @@ export FIXTURE_APP=$2
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export XDG_DATA_HOME="$work/data with spaces"
+export XDG_CONFIG_HOME="$work/config"
+export XDG_RUNTIME_DIR="$work/runtime"
+mkdir -m700 "$XDG_RUNTIME_DIR"
 cd "$work"
 printf 'test' > kernel
 printf 'test' > initrd.img
@@ -109,3 +112,30 @@ grep -Fqx -- '--manager' "$LAUNCH_LOG"
 grep -Fqx -- '--default' "$LAUNCH_LOG"
 "$tool" launch --offline
 grep -Fqx -- '--default' "$LAUNCH_LOG"
+
+# Uninstall must not touch the original ISO or follow paths outside the app.
+mkdir -p "$XDG_CONFIG_HOME/droid4linux"
+touch "$XDG_CONFIG_HOME/droid4linux/droid4linux.conf"
+mkdir -p "$base/vms/example"
+printf 'sample disk' > "$base/vms/example/disk.qcow2"
+printf 'saved profile' > "$base/machines.json"
+ln -s "$work" "$base/vms/external-link"
+reject uninstall --keep-data --delete-data
+reject update --delete-data
+"$base/droid4linux-installer" uninstall
+test -f "$base/vms/example/disk.qcow2"
+test -f "$base/machines.json"
+cmp 'live image.iso' "$base"/images/*.iso
+test ! -e "$base/droid4linux-installer"
+test ! -e "$base/installation.json"
+test ! -e "$base/bin"
+test ! -e "$XDG_DATA_HOME/icons/hicolor/256x256/apps/droid4linux.png"
+for entry in droid4linux droid4linux-default droid4linux-installer; do
+    test ! -e "$apps/$entry.desktop"
+done
+"$tool" install --allow-unsupported --offline --iso 'live image.iso'
+grep -q 'sample disk' "$base/vms/example/disk.qcow2"
+"$tool" uninstall --delete-data
+test ! -e "$base"
+test ! -e "$XDG_CONFIG_HOME/droid4linux/droid4linux.conf"
+test -s 'live image.iso'

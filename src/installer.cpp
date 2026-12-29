@@ -1,4 +1,3 @@
-#include <QCoreApplication>
 #include "installer.h"
 
 #include <QCoreApplication>
@@ -377,6 +376,53 @@ QString run(const Options &opt, const Progress &progress) {
     installLauncher();
     save(baseDir() + config, QJsonDocument(state).toJson());
     return message;
+}
+
+QString uninstall(bool keepData)
+{
+    const auto base = baseDir();
+    if (QFileInfo(base).isSymLink() || !QFileInfo(base + config).isFile())
+        fail(QCoreApplication::translate("Installer", "No managed installation found."));
+    QLockFile lock(base + "/installer.lock");
+    if (!lock.tryLock())
+        fail(QCoreApplication::translate("Installer", "Another installation or update is in progress."));
+
+    // Hold the same per-user lock as the manager until the last file is removed.
+    const auto suffix = QCryptographicHash::hash(dataDir().toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+    QLockFile ui(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+                 + "/droid4linux-ui-" + QString::fromLatin1(suffix) + ".lock");
+    if (!ui.tryLock())
+        fail(QCoreApplication::translate("Installer", "Close the manager and all players before uninstalling."));
+
+    // Never follow paths from the image setting or a saved instance.
+    const auto remove = [](const QString &path, bool tree = false) {
+        const QFileInfo entry(path);
+        if (!entry.exists() && !entry.isSymLink())
+            return;
+        const bool ok = tree && entry.isDir() && !entry.isSymLink()
+                      ? QDir(path).removeRecursively() : QFile::remove(path);
+        if (!ok)
+            fail(QCoreApplication::translate("Installer", "Could not remove %1.").arg(path));
+    };
+    if (!keepData) {
+        remove(base + "/vms", true);
+        remove(base + "/images", true);
+        remove(base + "/machines.json");
+        remove(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+               + "/droid4linux/droid4linux.conf");
+    }
+    remove(base + "/bin", true);
+    for (const auto *name : {"droid4linux.desktop", "droid4linux-installer.desktop",
+                             "droid4linux-default.desktop", "io.github.randomuser005.droid4linux.desktop"})
+        remove(dataDir() + "/applications/" + name);
+    remove(dataDir() + "/icons/hicolor/256x256/apps/droid4linux.png");
+    remove(base + manager);
+    remove(base + config);
+    lock.unlock();
+    QDir().rmdir(base); // Only succeeds for an empty directory.
+    return keepData
+        ? QCoreApplication::translate("Installer", "Uninstalled. Images, instances and disks were kept in %1.").arg(base)
+        : QCoreApplication::translate("Installer", "Uninstalled droid4linux and removed its images, instances and disks.");
 }
 
 bool hasNativeEmulator(const QJsonObject &state) {

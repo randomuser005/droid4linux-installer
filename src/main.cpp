@@ -43,7 +43,9 @@ int main(int argc, char **argv) {
         QCoreApplication::translate("Installer", "Run without arguments for the graphical installer. Live sessions discard guest data."));
     cli.addVersionOption();
     cli.addHelpOption();
-    cli.addPositionalArgument("command", QCoreApplication::translate("Installer", "diagnose, install, update, launch or status"));
+    cli.addPositionalArgument("command", QCoreApplication::translate("Installer", "diagnose, install, update, launch, status or uninstall"));
+    cli.addOption({"keep-data", QCoreApplication::translate("Installer", "Keep images, instances and disks when uninstalling (default).")});
+    cli.addOption({"delete-data", QCoreApplication::translate("Installer", "Permanently delete managed images, instances and disks when uninstalling.")});
     cli.addOption({"memory", QCoreApplication::translate("Installer", "Guest RAM in GiB (2–16, default: recommended)."), "GiB"});
     cli.addOption({"cores", QCoreApplication::translate("Installer", "Guest CPU count (2–16, default: recommended)."), "count"});
     cli.addOption({"graphics", QCoreApplication::translate("Installer", "Graphics backend (default: virgl)."), "virgl|venus", "virgl"});
@@ -60,10 +62,14 @@ int main(int argc, char **argv) {
             return showWindow();
         cli.process(*app);
         const auto args = cli.positionalArguments();
-        if (args.size() != 1 || !QStringList{"diagnose", "install", "update", "status", "launch"}.contains(args.first()))
+        if (args.size() != 1 || !QStringList{"diagnose", "install", "update", "status", "launch", "uninstall"}.contains(args.first()))
             cli.showHelp(2);
         Options opt;
         opt.command = args.first();
+        if (cli.isSet("keep-data") || cli.isSet("delete-data")) {
+            if (opt.command != "uninstall" || (cli.isSet("keep-data") && cli.isSet("delete-data")))
+                cli.showHelp(2);
+        }
         opt.iso = cli.value("iso");
         opt.automatic = !cli.isSet("no-auto-update");
         opt.offline = cli.isSet("offline");
@@ -100,6 +106,10 @@ int main(int argc, char **argv) {
                 QTextStream(stderr) << problem << Qt::endl;
                 return 1;
             }
+        }
+        if (opt.command == "uninstall") {
+            QTextStream(stdout) << uninstall(!cli.isSet("delete-data")) << Qt::endl;
+            return 0;
         }
         if (opt.command == "status") {
             const auto state = installed();

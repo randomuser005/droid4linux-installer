@@ -2,7 +2,7 @@
 
 Install [droid4linux](https://github.com/randomuser005/droid4linux) for the current Linux user with a compact, animated Qt Widgets installer or the same installation engine from a terminal. The interface uses the project box logo, native desktop colors, standard file dialogs, keyboard shortcuts and system icons, following the [KDE Human Interface Guidelines](https://develop.kde.org/hig/).
 
-[Download the x86-64 installer AppImage](https://github.com/randomuser005/droid4linux/releases/download/v0.2.1/droid4linux-installer-x86_64.AppImage) · [Release files and SHA-256 checksums](https://github.com/randomuser005/droid4linux/releases/tag/v0.2.1)
+[Download the x86-64 installer AppImage](https://github.com/randomuser005/droid4linux/releases/download/v0.2.2/droid4linux-installer-x86_64.AppImage) · [Release files and SHA-256 checksums](https://github.com/randomuser005/droid4linux/releases/tag/v0.2.2)
 
 > [!IMPORTANT]
 > **Open manager** after installation and choose **Install Android** to keep apps and files on a virtual disk. Starting a Live session discards Android changes on restart or shutdown. New instances have network access by default. You can turn it off in the manager.
@@ -99,6 +99,8 @@ Alternative installation commands select GApps explicitly or use a trusted local
 | `--allow-unsupported` | Stage files on a host that fails diagnostic checks. Hardware requirements still apply at launch. |
 | `--offline` | Skip downloads or the update check. Android network access is controlled separately in the manager. Requires a local or cached image at install time. |
 | `--no-auto-update` | Disable future automatic checks for this installation. |
+| `uninstall`, `uninstall --keep-data` | Remove executables, icon and shortcuts, keeping images, profiles, snapshots and virtual disks. |
+| `uninstall --delete-data` | Permanently remove the managed Android data as well. |
 | `update` | Explicitly check the emulator's GitHub Releases and install a newer version. |
 | `status` | Print the active version, managed image, VM settings and update policy as JSON. |
 | `launch` | Check for updates when due and start the default instance. |
@@ -126,7 +128,17 @@ The default data directory is `~/.local/share/droid4linux`. The installer respec
 - `$XDG_DATA_HOME/applications/droid4linux.desktop`, `droid4linux-default.desktop` and `droid4linux-installer.desktop` are the three menu shortcuts.
 - `$XDG_DATA_HOME/icons/hicolor/256x256/apps/droid4linux.png` is the shared box logo.
 
-**Back up the data directory before uninstalling. Removing it deletes all virtual disks and snapshots.** To uninstall, shut down all instances, then remove the managed files above, the three desktop entries, the icon and any older `$XDG_DATA_HOME/applications/io.github.randomuser005.droid4linux.desktop` file (default base directory `~/.local/share`). Keep any ISO copies you want to reuse.
+Close all player and manager windows. Open **Installer & Updates** and select **Uninstall**. Keep the checkbox selected to preserve images, instance settings, key mappings, virtual disks and snapshots for a later reinstall. If the installed helper predates this feature, open the latest installer AppImage.
+
+![Uninstall dialog with the option to keep Android data selected](docs/uninstall.png)
+
+```sh
+./droid4linux-installer-x86_64.AppImage uninstall --keep-data
+```
+
+Uninstalling removes the installed executables, installer state, menu shortcuts and icon. Your downloaded AppImage and original ISO outside the managed directory remain in place. To restore retained instances, run the installer again with the same data directory.
+
+**Permanent removal** is available by clearing the checkbox and selecting **Uninstall and delete data** or explicitly passing `uninstall --delete-data`. This deletes managed ISOs, virtual disks, Android apps, files, snapshots and profiles. Back up the data directory before choosing this option.
 
 ## Build from source
 
@@ -141,7 +153,7 @@ install -m755 ../droid4linux/build/droid4linux dist/droid4linux-linux-x86_64
 strip --strip-unneeded dist/droid4linux-linux-x86_64
 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.2.1
+  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.2.2
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 packaging/appimage.sh build/droid4linux-installer dist/droid4linux-installer-x86_64.AppImage

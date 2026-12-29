@@ -24,6 +24,7 @@ struct ReleaseInfo {
 };
 
 QString baseDir();
+QString uninstall(bool keepData);
 QJsonObject installed();
 ReleaseInfo latestRelease(const Progress &progress);
 QString run(const Options &options, const Progress &progress);

@@ -370,6 +370,10 @@ private:
         installedDetail = subtleLabel("", installedCard);
         installedLayout->addWidget(installedDetail);
         auto *reinstallRow = new QHBoxLayout;
+        auto *removeButton = new QPushButton(QCoreApplication::translate("Installer", "Uninstall…"), installedCard);
+        removeButton->setFlat(true);
+        reinstallRow->addWidget(removeButton);
+        connect(removeButton, &QPushButton::clicked, this, &InstallerWindow::confirmUninstall);
         reinstallRow->addStretch(1);
         reinstallButton = new QPushButton(QCoreApplication::translate("Installer", "Change image or reinstall…"), installedCard);
         reinstallButton->setFlat(true);
@@ -772,6 +776,40 @@ private:
         installButton->setText(QCoreApplication::translate("Installer", "Reinstall"));
         installBackButton->setVisible(hasNativeEmulator(state));
         refreshSourceFields();
+    }
+
+    void confirmUninstall()
+    {
+        stopWorker();
+        QMessageBox prompt(QMessageBox::Question, "droid4linux",
+            QCoreApplication::translate("Installer", "Uninstall droid4linux and remove its menu entries?"),
+            QMessageBox::Cancel, this);
+        auto *keep = new QCheckBox(QCoreApplication::translate("Installer", "Keep Android images, instances, disks and snapshots"));
+        keep->setChecked(true);
+        prompt.setCheckBox(keep);
+        auto *remove = prompt.addButton(QCoreApplication::translate("Installer", "Uninstall"), QMessageBox::DestructiveRole);
+        prompt.setDefaultButton(QMessageBox::Cancel);
+        const auto explain = [&prompt, remove](bool checked) {
+            prompt.setInformativeText(checked
+                ? QCoreApplication::translate("Installer", "Your Android data will be available when you reinstall.")
+                : QCoreApplication::translate("Installer", "All managed Android apps, files, disks and snapshots will be permanently deleted."));
+            remove->setText(checked ? QCoreApplication::translate("Installer", "Uninstall")
+                                    : QCoreApplication::translate("Installer", "Uninstall and delete data"));
+        };
+        connect(keep, &QCheckBox::toggled, &prompt, explain);
+        explain(true);
+        prompt.exec();
+        if (prompt.clickedButton() == remove) {
+            try {
+                const auto result = uninstall(keep->isChecked());
+                QMessageBox::information(this, "droid4linux", result);
+                accept();
+                return;
+            } catch (const std::exception &error) {
+                QMessageBox::warning(this, "droid4linux", QString::fromUtf8(error.what()));
+            }
+        }
+        startUpdateCheck();
     }
 
     void openManager()
