@@ -7,8 +7,7 @@ binary=$(realpath "$1")
 out=$(realpath -m "$2")
 name=$(basename "$binary")
 case "$name" in
-  droid4linux) title='droid4linux' ;;
-  droid4linux-installer) title='Install droid4linux' ;;
+  droid4linux-installer) title='droid4linux Installer' ;;
   *) echo "Unexpected binary name: $name" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
@@ -18,13 +17,15 @@ mkdir -p "$app/usr/bin" "$(dirname "$out")"
 install -m755 "$binary" "$app/usr/bin/$name"
 strip --strip-unneeded "$app/usr/bin/$name"
 ln -s "usr/bin/$name" "$app/AppRun"
-rsvg-convert -w 256 -h 256 "$(dirname "$0")/icon.svg" -o "$app/$name.png"
+install -m644 "$(dirname "$0")/logo.png" "$app/$name.png"
 cat > "$app/$name.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=$title
+Name[pt]=Instalador do droid4linux
 Exec=$name
 Icon=$name
+StartupWMClass=$name
 Categories=System;Emulator;
 Terminal=false
 DESKTOP

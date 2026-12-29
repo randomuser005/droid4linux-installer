@@ -16,9 +16,17 @@ struct Options {
 
 using Progress = std::function<void(const QString &, int)>;
 
+struct ReleaseInfo {
+    QString tag;
+    QString version;
+    QString url;
+    QString sha;
+};
+
 QString baseDir();
 QJsonObject installed();
+ReleaseInfo latestRelease(const Progress &progress);
 QString run(const Options &options, const Progress &progress);
-int launch(const Progress &progress, bool offline);
-bool setup(Options &opt);
+bool hasNativeEmulator(const QJsonObject &state);
+int launch(const Progress &progress, bool offline, bool manager);
 int showWindow();

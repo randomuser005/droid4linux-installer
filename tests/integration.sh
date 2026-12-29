@@ -26,8 +26,8 @@ case "$1" in
     https://api.github.com/repos/randomuser005/droid4linux/releases/latest)
         digest=$(sha256sum "$FIXTURE_APP" | cut -d' ' -f1)
         if [[ ${BAD_HASH:-0} == 1 ]]; then digest=$(printf '%064d' 0); fi
-        printf '{"tag_name":"v%s","prerelease":false,"draft":false,"assets":[{"name":"droid4linux-x86_64.AppImage","digest":"sha256:%s"}]}' "$TEST_VERSION" "$digest" > "$out" ;;
-    https://github.com/randomuser005/droid4linux/releases/download/*/droid4linux-x86_64.AppImage)
+        printf '{"tag_name":"v%s","prerelease":false,"draft":false,"assets":[{"name":"droid4linux-linux-x86_64","digest":"sha256:%s"}]}' "$TEST_VERSION" "$digest" > "$out" ;;
+    https://github.com/randomuser005/droid4linux/releases/download/*/droid4linux-linux-x86_64)
         cp "$FIXTURE_APP" "$out" ;;
     https://downloads.sourceforge.net/*)
         printf 'corrupted' > "$out" ;;
@@ -46,11 +46,23 @@ reject install --allow-unsupported --variant other
 reject install --allow-unsupported --variant gapps --iso 'live image.iso'
 reject install --allow-unsupported --iso kernel
 reject install --allow-unsupported --offline
+reject launch --manager --default
+reject --manager status
 "$tool" install --allow-unsupported --offline --iso 'live image.iso'
 test ! -s "$CURL_LOG"
 base=$XDG_DATA_HOME/droid4linux
+apps=$XDG_DATA_HOME/applications
 test -x "$base/droid4linux-installer"
-test -s "$XDG_DATA_HOME/applications/io.github.randomuser005.droid4linux.desktop"
+# Three menu entries share the box logo and launch the right target.
+for entry in droid4linux droid4linux-default droid4linux-installer; do
+    test -s "$apps/$entry.desktop"
+    grep -Fqx 'Icon=droid4linux' "$apps/$entry.desktop"
+done
+grep -Fq ' launch --manager' "$apps/droid4linux.desktop"
+grep -Fq ' launch --default' "$apps/droid4linux-default.desktop"
+grep -Fqx 'Exec="'"$base"'/droid4linux-installer"' "$apps/droid4linux-installer.desktop"
+test ! -e "$apps/io.github.randomuser005.droid4linux.desktop"
+test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/droid4linux.png"
 cmp 'live image.iso' "$base"/images/*.iso
 cp "$base/installation.json" initial.json
 
@@ -65,7 +77,7 @@ BAD_HASH=1 reject update
 cmp initial.json "$base/installation.json"
 "$base/droid4linux-installer" update
 "$tool" status | grep -F '"version": "10.0.0"'
-test -x "$base/bin/10.0.0/droid4linux-x86_64.AppImage"
+test -x "$base/bin/10.0.0/droid4linux-linux-x86_64"
 export TEST_VERSION=2.0.0
 "$tool" update
 "$tool" status | grep -F '"version": "10.0.0"'
@@ -81,3 +93,19 @@ export TEST_VERSION=11.0.0
 "$tool" status | grep -F '"cores": 2'
 "$tool" status | grep -F '"venus": true'
 cmp 'live image.iso' "$base"/images/*.iso
+
+# Stand in for the installed emulator to check launch flags without opening a window.
+emulator=$base/bin/11.0.0/droid4linux-linux-x86_64
+export LAUNCH_LOG="$work/launch"
+cat > "$emulator" <<'EMULATOR'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$LAUNCH_LOG"
+EMULATOR
+chmod +x "$emulator"
+"$tool" launch --offline --manager
+grep -Fqx -- '--manager' "$LAUNCH_LOG"
+! grep -Fqx -- '--iso' "$LAUNCH_LOG"
+"$tool" launch --offline --default
+grep -Fqx -- '--default' "$LAUNCH_LOG"
+"$tool" launch --offline
+grep -Fqx -- '--default' "$LAUNCH_LOG"
