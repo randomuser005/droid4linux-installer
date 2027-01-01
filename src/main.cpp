@@ -11,8 +11,12 @@
 #include <QJsonDocument>
 #include <QTextStream>
 #include <memory>
+#include "components.h"
+#include <QProcess>
 
 int main(int argc, char **argv) {
+    if (qgetenv("QT_QPA_PLATFORM")!="offscreen" && !qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM","xcb");
     const bool gui = argc == 1;
     std::unique_ptr<QCoreApplication> app;
     if (gui)
@@ -43,13 +47,12 @@ int main(int argc, char **argv) {
         QCoreApplication::translate("Installer", "Run without arguments for the graphical installer. Live sessions discard guest data."));
     cli.addVersionOption();
     cli.addHelpOption();
-    cli.addPositionalArgument("command", QCoreApplication::translate("Installer", "diagnose, install, update, launch, status or uninstall"));
+    cli.addPositionalArgument("command", QCoreApplication::translate("Installer", "diagnose, plan, components, image, install, update, launch, status or uninstall"));
     cli.addOption({"keep-data", QCoreApplication::translate("Installer", "Keep images, instances and disks when uninstalling (default).")});
     cli.addOption({"delete-data", QCoreApplication::translate("Installer", "Permanently delete managed images, instances and disks when uninstalling.")});
     cli.addOption({"memory", QCoreApplication::translate("Installer", "Guest RAM in GiB (2–16, default: recommended)."), "GiB"});
-    cli.addOption({"cores", QCoreApplication::translate("Installer", "Guest CPU count (2–16, default: recommended)."), "count"});
+    cli.addOption({"cores", QCoreApplication::translate("Installer", "Guest CPU count (1–16, default: recommended)."), "count"});
     cli.addOption({"graphics", QCoreApplication::translate("Installer", "Graphics backend (default: virgl)."), "virgl|venus", "virgl"});
-    cli.addOption({"separate", QCoreApplication::translate("Installer", "Keep the SDL window separate.")});
     cli.addOption({"allow-unsupported", QCoreApplication::translate("Installer", "Stage files even if host checks fail.")});
     cli.addOption({"variant", QCoreApplication::translate("Installer", "Download Bliss OS 16.9.7 FOSS (default) or GApps with Google Play Services."), "foss|gapps"});
     cli.addOption({"iso", QCoreApplication::translate("Installer", "Copy a local Bliss OS ISO instead of downloading one."), "file"});
@@ -62,10 +65,28 @@ int main(int argc, char **argv) {
             return showWindow();
         cli.process(*app);
         const auto args = cli.positionalArguments();
-        if (args.size() != 1 || !QStringList{"diagnose", "install", "update", "status", "launch", "uninstall"}.contains(args.first()))
+        if (args.size() != 1 || !QStringList{"diagnose", "components", "plan", "image", "install", "update", "status", "launch", "uninstall"}.contains(args.first()))
             cli.showHelp(2);
         Options opt;
         opt.command = args.first();
+        if (opt.command=="plan" || opt.command=="components") {
+            if (!cli.optionNames().isEmpty()) cli.showHelp(2);
+            auto argv=components(false);
+            if (argv.isEmpty()) {
+                QTextStream(stderr)<<QCoreApplication::translate("Installer","Unsupported distribution. See the installation guide.")<<Qt::endl;
+                return 1;
+            }
+            auto text=argv.join(" ");
+            text.replace("nix-command flakes","'nix-command flakes'");
+            QTextStream(stdout)<<text<<Qt::endl;
+            if (opt.command=="plan") return 0;
+            QProcess process;
+            process.setProcessChannelMode(QProcess::ForwardedChannels);
+            process.setInputChannelMode(QProcess::ForwardedInputChannel);
+            const auto tool=argv.takeFirst();
+            process.start(tool,argv);
+            return process.waitForFinished(-1) && process.exitStatus()==QProcess::NormalExit ? process.exitCode() : 1;
+        }
         if (cli.isSet("keep-data") || cli.isSet("delete-data")) {
             if (opt.command != "uninstall" || (cli.isSet("keep-data") && cli.isSet("delete-data")))
                 cli.showHelp(2);
@@ -77,11 +98,11 @@ int main(int argc, char **argv) {
             opt.source = cli.value("variant").toLower();
         if ((opt.source != "foss" && opt.source != "gapps")
             || (cli.isSet("iso") && (opt.iso.isEmpty() || cli.isSet("variant")))
-            || (opt.command != "install" && (cli.isSet("iso") || cli.isSet("variant") || !opt.automatic))
-            || (opt.offline && opt.command != "install" && opt.command != "launch"))
+            || (opt.command != "install" && (cli.isSet("iso") || (cli.isSet("variant") && opt.command!="image") || !opt.automatic))
+            || (opt.offline && opt.command != "install" && opt.command != "launch" && opt.command!="image"))
             cli.showHelp(2);
         if (opt.command != "install") {
-            for (const auto &flag : {"memory", "cores", "graphics", "allow-unsupported", "separate"})
+            for (const auto &flag : {"memory", "cores", "graphics", "allow-unsupported"})
                 if (cli.isSet(flag))
                     cli.showHelp(2);
         }
@@ -97,8 +118,7 @@ int main(int argc, char **argv) {
             opt.memory = cli.isSet("memory") ? cli.value("memory").toInt() : report.memory;
             opt.cores = cli.isSet("cores") ? cli.value("cores").toInt() : report.cores;
             opt.venus = cli.value("graphics") == "venus";
-            opt.separate = report.separate || cli.isSet("separate");
-            if (opt.memory < 2 || opt.memory > 16 || opt.cores < 2 || opt.cores > 16
+            if (opt.memory < 2 || opt.memory > qMin(16,report.totalGiB) || opt.cores < 1 || opt.cores > qMin(16,report.cpuCount)
                 || (!opt.venus && cli.value("graphics") != "virgl"))
                 cli.showHelp(2);
             const auto problem = report.validate(opt);

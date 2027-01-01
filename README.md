@@ -2,7 +2,7 @@
 
 Install [droid4linux](https://github.com/randomuser005/droid4linux) for the current Linux user with a compact, animated Qt Widgets installer or the same installation engine from a terminal. The interface uses the project box logo, native desktop colors, standard file dialogs, keyboard shortcuts and system icons, following the [KDE Human Interface Guidelines](https://develop.kde.org/hig/).
 
-[Download the x86-64 installer AppImage](https://github.com/randomuser005/droid4linux/releases/download/v0.2.2/droid4linux-installer-x86_64.AppImage) · [Release files and SHA-256 checksums](https://github.com/randomuser005/droid4linux/releases/tag/v0.2.2)
+[Download the x86-64 installer AppImage](https://github.com/randomuser005/droid4linux/releases/latest/download/droid4linux-installer-x86_64.AppImage) · [Release files and SHA-256 checksums](https://github.com/randomuser005/droid4linux/releases/latest)
 
 > [!IMPORTANT]
 > **Open manager** after installation and choose **Install Android** to keep apps and files on a virtual disk. Starting a Live session discards Android changes on restart or shutdown. New instances have network access by default. You can turn it off in the manager.
@@ -10,17 +10,12 @@ Install [droid4linux](https://github.com/randomuser005/droid4linux) for the curr
 ## Requirements
 
 - Linux x86-64 with glibc 2.34 or later, hardware virtualization and KVM.
-- The installer AppImage and the installed executables use **system Qt 6.8 or later** for desktop integration. Install Qt Widgets, Concurrent, Quick, Quick Controls, Quick Dialogs and the Qt platform plugin for your desktop.
-- QEMU 9.2+ with SDL display and audio, Intel HDA, user networking, OpenGL and virtio-gpu-gl, virglrenderer, XCB, a working graphics driver, and X11 or Wayland.
+- The installer bundles Qt 6.8, the required QML modules, XCB support and plugins. The installed native executables share a private runtime. No separate Qt installation is needed for the packaged build.
+- QEMU 9.2+ with SDL display and audio, Intel HDA, user networking, OpenGL and virtio-gpu-gl, virglrenderer, XCB, a working graphics driver, and X11 or XWayland.
 - `bsdtar` from libarchive, `curl` for HTTPS downloads, and `adb` for Android diagnostics. Install `eglinfo` and `vulkaninfo` to identify the graphics stack.
 - About 3 GiB of free space for each new reference image. Local images are copied to managed storage. For persistent Android, install `qemu-img` and `mke2fs` and leave about 8 GiB of working space.
 
-On an up-to-date Arch Linux or CachyOS system, install missing packages with the following command. Omit `android-tools` if your Android SDK already supplies ADB.
-
-```sh
-sudo pacman -S --needed qt6-base qt6-declarative libxcb qemu-desktop virglrenderer \
-  e2fsprogs libarchive curl android-tools mesa-utils vulkan-tools
-```
+See [Linux setup](docs/Linux.md) for Debian, Ubuntu, Fedora, Arch, CachyOS and NixOS. Choose **Install Linux components** to review the package list before authorizing changes. Package installation requires working distribution repositories. Use `plan` to preview the equivalent terminal command.
 
 ## Graphical installation
 
@@ -45,7 +40,7 @@ The installer, manager and player use Portuguese for Portuguese system locales a
   droid4linux-installer.desktop   Installer and updates (graphical helper)
 ```
 
-All three shortcuts use the box logo installed in `$XDG_DATA_HOME/icons/hicolor/256x256/apps/droid4linux.png`.
+The manager and player use the app logo. Installer & Updates retains the box logo.
 
 ![droid4linux setup in English](docs/installer.png)
 
@@ -67,9 +62,11 @@ The assistant checks CPU virtualization flags and the [Linux KVM API](https://do
 | KVM permission denied | Inspect `ls -l /dev/kvm` and `id`. Check your distribution's group or ACL policy. Sign out and back in after a group change. |
 | Low memory | Close applications or lower the guest allocation. At least 2 GiB must be available for the VM. |
 | GPU unconfirmed | Check driver installation, `eglinfo -B`, `vulkaninfo --summary` and `qemu-system-x86_64 -device virtio-gpu-gl-pci,help`. |
-| Embedding unavailable | Select a separate SDL window, or run with XWayland for embedding. |
+| Embedding unavailable | Enable X11 or XWayland for the integrated player. |
 
 ## Command line
+
+Use `plan` to inspect the package list and `components` to install it. The manager calls `image --variant foss` or `image --variant gapps` to download or verify a cached ISO without changing the installation or default profile. These commands use the same digest check as installation. Only the absolute ISO path is written to standard output on success.
 
 The CLI works without a display for diagnostics and installation. A graphical session is required to run the emulator.
 
@@ -92,8 +89,8 @@ Alternative installation commands select GApps explicitly or use a trusted local
 | --- | --- |
 | `diagnose` | Prints checks, remediation and recommendations. Returns 1 for a blocking failure. |
 | `install` | Runs the checks, verifies the image layout, tests the emulator and installs three desktop shortcuts. |
-| `--memory N`, `--cores N` | Assign 2–16 GiB of RAM and 2–16 vCPUs. The defaults use the assistant's recommendations. |
-| `--graphics virgl\|venus`, `--separate` | Select a backend or use a separate display. Venus is experimental. |
+| `--memory N`, `--cores N` | Assign 2–16 GiB of RAM and 1–16 vCPUs within the host limits. The defaults use the assistant's recommendations. |
+| `--graphics virgl\|venus` | Select a graphics backend. Venus is experimental. |
 | `--variant foss\|gapps` | Download or reuse a verified ISO. The default is FOSS. |
 | `--iso FILE` | Copy a local ISO with `kernel` and `initrd.img` at the root. Mutually exclusive with `--variant`. |
 | `--allow-unsupported` | Stage files on a host that fails diagnostic checks. Hardware requirements still apply at launch. |
@@ -153,10 +150,14 @@ install -m755 ../droid4linux/build/droid4linux dist/droid4linux-linux-x86_64
 strip --strip-unneeded dist/droid4linux-linux-x86_64
 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.2.2
+  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.3.4
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
+export QT_ROOT=/path/to/Qt/6.8.3/gcc_64
+export EMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64"
 packaging/appimage.sh build/droid4linux-installer dist/droid4linux-installer-x86_64.AppImage
 ```
 
-Build with the oldest supported Qt SDK for binary compatibility with later Qt 6 releases. The integration tests use a temporary data directory, a synthetic ISO and a local stand-in for curl. They exercise image validation, release selection, checksum failure, settings preservation and downgrade prevention.
+The player embeds [droid4linux Integration](https://github.com/randomuser005/droid4linux-integration), an optional Android Files provider designed for Bliss OS 16.9.7. Other builds may not work. Enable folders in the instance editor and install the companion from the player sidebar. Access defaults to read only. Full access lets Android change or delete the Linux originals. The release script includes the same signed APK and SHA-256 checksum alongside the native player and installer AppImage.
+
+For a complete portable build use `bash packaging/release.sh` from the emulator repository with both repositories side by side. The release script expects the Qt Linux SDK, the AppImage type 2 runtime, appimagetool and Breeze fallback icons on the build host. See [Qt deployment](https://doc.qt.io/qt-6/linux-deployment.html). The integration tests use a temporary data directory, a synthetic ISO and a local stand-in for curl. They exercise image validation, release selection, checksum failure, settings preservation and downgrade prevention.

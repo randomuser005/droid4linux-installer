@@ -84,10 +84,6 @@
         <translation>%1 processadores lógicos</translation>
     </message>
     <message>
-        <source>Start with half of your logical CPUs, up to four. The VM accepts 2–16 vCPUs.</source>
-        <translation>Comece com metade dos processadores lógicos, até quatro. A máquina aceita de 2 a 16 núcleos.</translation>
-    </message>
-    <message>
         <source>Storage</source>
         <translation>Armazenamento</translation>
     </message>
@@ -148,16 +144,8 @@
         <translation>Sem sessão gráfica</translation>
     </message>
     <message>
-        <source>Separate SDL window</source>
-        <translation>Janela SDL separada</translation>
-    </message>
-    <message>
         <source>X11 / XWayland embedding</source>
         <translation>Integração X11 / XWayland</translation>
-    </message>
-    <message>
-        <source>Launch from a graphical session. Use a separate window on native Wayland or if embedding does not work.</source>
-        <translation>Inicie em uma sessão gráfica. Use uma janela separada no Wayland nativo ou se a integração falhar.</translation>
     </message>
     <message>
         <source>Install Android Platform Tools and put adb on PATH for boot detection and Launcher3 setup.</source>
@@ -386,16 +374,8 @@
         <translation>Memória do Android em GiB (2–16, padrão recomendado).</translation>
     </message>
     <message>
-        <source>Guest CPU count (2–16, default: recommended).</source>
-        <translation>Núcleos do processador (2–16, padrão recomendado).</translation>
-    </message>
-    <message>
         <source>Graphics backend (default: virgl).</source>
         <translation>Modo gráfico (padrão virgl).</translation>
-    </message>
-    <message>
-        <source>Keep the SDL window separate.</source>
-        <translation>Manter a janela SDL separada.</translation>
     </message>
     <message>
         <source>Stage files even if host checks fail.</source>
@@ -776,6 +756,50 @@ Abra o gerenciador e escolha Instalar Android para manter seus apps e arquivos. 
     <message>
         <source>Uninstall and delete data</source>
         <translation>Desinstalar e excluir dados</translation>
+    </message>
+    <message>
+        <source>diagnose, plan, components, image, install, update, launch, status or uninstall</source>
+        <translation>diagnose, plan, components, image, install, update, launch, status ou uninstall</translation>
+    </message>
+    <message>
+        <source>Guest CPU count (1–16, default: recommended).</source>
+        <translation>Núcleos da máquina virtual (1–16, padrão recomendado).</translation>
+    </message>
+    <message>
+        <source>Unsupported distribution. See the installation guide.</source>
+        <translation>Distribuição não reconhecida. Consulte o guia de instalação.</translation>
+    </message>
+    <message>
+        <source>Install Linux components…</source>
+        <translation>Instalar componentes do Linux…</translation>
+    </message>
+    <message>
+        <source>Install these packages with your distribution's package manager? This may also install or update dependencies.</source>
+        <translation>Instalar estes pacotes pelo gerenciador da sua distribuição? Outras dependências também poderão ser instaladas ou atualizadas.</translation>
+    </message>
+    <message>
+        <source>Installing components…</source>
+        <translation>Instalando componentes…</translation>
+    </message>
+    <message>
+        <source>Installation failed or cancelled. Try the components command in a terminal.</source>
+        <translation>Instalação cancelada ou com erro. Tente o comando components no terminal.</translation>
+    </message>
+    <message>
+        <source>Start with half of your logical CPUs, up to four. The VM accepts 1–16 vCPUs.</source>
+        <translation>Comece com metade dos processadores lógicos, até quatro. A máquina virtual aceita de 1 a 16 núcleos.</translation>
+    </message>
+    <message>
+        <source>Enable X11 or XWayland for the integrated player.</source>
+        <translation>Ative o X11 ou o XWayland para usar o player integrado.</translation>
+    </message>
+    <message>
+        <source>Install QEMU tools and e2fsprogs to create Android disks.</source>
+        <translation>Instale as ferramentas do QEMU e o e2fsprogs para criar discos do Android.</translation>
+    </message>
+    <message>
+        <source>Recommended: --memory %1 --cores %2 --graphics virgl</source>
+        <translation>Recomendado: --memory %1 --cores %2 --graphics virgl</translation>
     </message>
 </context>
 </TS>

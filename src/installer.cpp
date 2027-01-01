@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QJsonArray>
@@ -18,6 +19,7 @@
 #include <QThread>
 #include <QVersionNumber>
 #include <stdexcept>
+#include <csignal>
 
 namespace {
 const QString repo = "randomuser005/droid4linux";
@@ -45,8 +47,10 @@ const Image gapps{"Gapps", "gapps", "17137711fb42236640ac6fe4421fcb3bd15710065fc
     throw std::runtime_error(message.toStdString());
 }
 
+volatile std::sig_atomic_t interrupted=0;
+
 void checkCancel() {
-    if (QThread::currentThread()->isInterruptionRequested())
+    if (interrupted || QThread::currentThread()->isInterruptionRequested())
         fail(QCoreApplication::translate("Installer", "Cancelled."));
 }
 
@@ -84,7 +88,7 @@ void execute(QProcess &process, const QString &tool, const QStringList &args, in
     QElapsedTimer timer;
     timer.start();
     while (!process.waitForFinished(150) && process.state() != QProcess::NotRunning) {
-        if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() > seconds * 1000LL) {
+        if (interrupted || QThread::currentThread()->isInterruptionRequested() || timer.elapsed() > seconds * 1000LL) {
             process.kill();
             process.waitForFinished(3000);
             checkCancel();
@@ -174,6 +178,10 @@ QString prepareImage(const Options &opt, const Progress &progress) {
             fail(QCoreApplication::translate("Installer", "Choose a readable local ISO file."));
         validateImage(opt.iso);
         QFile input(opt.iso);
+        if (QFileInfo(opt.iso).absolutePath()==QDir(dir).absolutePath() &&
+            QFileInfo(opt.iso).fileName()==digest(input,progress)+".iso")
+            return opt.iso;
+        input.close();
         hash = digest(input, progress, &stage);
         if (!stage.flush())
             fail(QCoreApplication::translate("Installer", "Cannot save the ISO. Check available space."));
@@ -202,6 +210,26 @@ QString binary(const QString &version) {
     return baseDir() + "/bin/" + version + "/" + asset;
 }
 
+void installRuntime() {
+    const auto source=QCoreApplication::applicationDirPath()+"/runtime";
+    if (!QFileInfo(source+"/lib/libQt6Core.so.6").isFile()) return;
+    const auto root=baseDir()+"/runtime";
+    if (QFileInfo(root).isSymLink()) fail("Unsafe runtime directory");
+    if (QFileInfo(source).canonicalFilePath()!=QFileInfo(root).canonicalFilePath()) {
+        QDirIterator it(source,QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const auto path=it.next();
+            const auto dest=root+path.mid(source.size());
+            const auto parent=QFileInfo(dest).absolutePath();
+            mkdir(parent);
+            if (!QDir(parent).canonicalPath().startsWith(QDir(root).canonicalPath()+"/") &&
+                QDir(parent).canonicalPath()!=QDir(root).canonicalPath()) fail("Invalid runtime path");
+            save(dest,read(path));
+        }
+    }
+    save(baseDir()+"/qt.conf","[Paths]\nPrefix=runtime\n");
+}
+
 void deploy(const QString &version, const QByteArray &bytes, const QString &sha,
             const Progress &progress) {
     progress(QCoreApplication::translate("Installer", "Verifying droid4linux ") + version + "…", -1);
@@ -219,6 +247,13 @@ void deploy(const QString &version, const QByteArray &bytes, const QString &sha,
     env.insert("QT_QPA_PLATFORM", "offscreen");
     env.insert("QT_QUICK_BACKEND", "software");
     smoke.setProcessEnvironment(env);
+    const auto runtime=baseDir()+"/runtime";
+    if (QFileInfo(runtime+"/lib/libQt6Core.so.6").isFile()) {
+        env.insert("LD_LIBRARY_PATH",runtime+"/lib");
+        smoke.setProcessEnvironment(env);
+        save(test.filePath("qt.conf"),"[Paths]\nPrefix=../runtime\n");
+        save(QFileInfo(dest).absolutePath()+"/qt.conf","[Paths]\nPrefix=../../runtime\n");
+    }
     execute(smoke, path, {"--smoke-test"}, 25);
     save(dest, bytes, true);
 }
@@ -260,7 +295,7 @@ void saveDesktopEntry(const QString &path, const QString &name, const QString &n
         "Comment=" + comment + "\n"
         "Comment[pt]=" + commentPt + "\n"
         "Exec=" + exec + "\n"
-        "Icon=droid4linux\n"
+        "Icon=" + QString(wmClass=="droid4linux-installer" ? "droid4linux-installer" : "droid4linux") + "\n"
         "StartupWMClass=" + wmClass + "\n"
         "Categories=System;Emulator;\n"
         "Keywords=Android;Bliss;Emulator;VM;\n"
@@ -275,7 +310,8 @@ void installLauncher() {
     mkdir(apps);
     const QString icons = dataDir() + "/icons/hicolor/256x256/apps";
     mkdir(icons);
-    save(icons + "/droid4linux.png", read(":/logo-256.png"));
+    save(icons + "/droid4linux.png", read(":/assets/player.png"));
+    save(icons + "/droid4linux-installer.png",read(":/logo-256.png"));
     QFile::remove(apps + "/io.github.randomuser005.droid4linux.desktop");
     const auto quote = quotedExec(launcher);
     saveDesktopEntry(apps + "/droid4linux.desktop",
@@ -339,22 +375,31 @@ QString run(const Options &opt, const Progress &progress) {
     QLockFile lock(baseDir() + "/installer.lock");
     if (!lock.tryLock())
         fail(QCoreApplication::translate("Installer", "Another installation or update is in progress."));
+    if (opt.command=="image") {
+        std::signal(SIGTERM, [](int){ interrupted=1; });
+        return prepareImage(opt,progress);
+    }
     auto state = installed();
     QString message;
     if (opt.command == "install") {
         const auto image = prepareImage(opt, progress);
+        installRuntime();
         const auto version = state["version"].toString();
         if (version.isEmpty() || QVersionNumber::fromString(version) <= QVersionNumber::fromString(BUNDLE_VERSION)) {
             deploy(BUNDLE_VERSION, read(":/emulator"), BUNDLE_SHA, progress);
             state["version"] = BUNDLE_VERSION;
         }
         state["iso"] = image;
+        if (!opt.iso.isEmpty()) {
+            if (opt.iso!=image || state["imageName"].toString().isEmpty())
+                state["imageName"]=QFileInfo(opt.iso).fileName();
+        } else state.remove("imageName");
         state["source"] = opt.iso.isEmpty() ? opt.source : "local";
         state["automatic"] = opt.automatic;
         state["memory"] = opt.memory;
         state["cores"] = opt.cores;
         state["venus"] = opt.venus;
-        state["separate"] = opt.separate;
+        state.remove("separate");
         state["checked"] = 0;
         QString warning;
         if (opt.automatic && !opt.offline) {
@@ -412,10 +457,13 @@ QString uninstall(bool keepData)
                + "/droid4linux/droid4linux.conf");
     }
     remove(base + "/bin", true);
+    remove(base + "/runtime",true);
+    remove(base + "/qt.conf");
     for (const auto *name : {"droid4linux.desktop", "droid4linux-installer.desktop",
                              "droid4linux-default.desktop", "io.github.randomuser005.droid4linux.desktop"})
         remove(dataDir() + "/applications/" + name);
     remove(dataDir() + "/icons/hicolor/256x256/apps/droid4linux.png");
+    remove(dataDir() + "/icons/hicolor/256x256/apps/droid4linux-installer.png");
     remove(base + manager);
     remove(base + config);
     lock.unlock();

@@ -16,8 +16,8 @@ struct Report {
     int cores = 2;
     int availableGiB = 0;
     int cpuCount = 0;
+    int totalGiB = 0;
     bool venus = false;
-    bool separate = false;
     bool blocked() const;
     QString describe() const;
     QString validate(const Options &opt) const;

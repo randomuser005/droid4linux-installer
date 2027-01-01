@@ -11,7 +11,6 @@ struct Options {
     int memory = 0;
     int cores = 0;
     bool venus = false;
-    bool separate = false;
 };
 
 using Progress = std::function<void(const QString &, int)>;

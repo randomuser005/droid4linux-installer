@@ -44,6 +44,10 @@ reject() {
 
 reject install --allow-unsupported --memory 20
 reject install --allow-unsupported --cores 0
+reject install --allow-unsupported --cores 999
+reject install --separate
+reject image --variant unsupported
+reject image --offline
 reject install --allow-unsupported --graphics invalid
 reject install --allow-unsupported --variant other
 reject install --allow-unsupported --variant gapps --iso 'live image.iso'
@@ -51,15 +55,18 @@ reject install --allow-unsupported --iso kernel
 reject install --allow-unsupported --offline
 reject launch --manager --default
 reject --manager status
-"$tool" install --allow-unsupported --offline --iso 'live image.iso'
+"$tool" install --allow-unsupported --offline --iso 'live image.iso' --cores 1
+"$tool" status | grep -F '"cores": 1'
 test ! -s "$CURL_LOG"
 base=$XDG_DATA_HOME/droid4linux
 apps=$XDG_DATA_HOME/applications
 test -x "$base/droid4linux-installer"
-# Three menu entries share the box logo and launch the right target.
+# Manager and player use the app icon, while the installer keeps its box.
 for entry in droid4linux droid4linux-default droid4linux-installer; do
     test -s "$apps/$entry.desktop"
-    grep -Fqx 'Icon=droid4linux' "$apps/$entry.desktop"
+    logo=droid4linux
+    if [[ $entry == droid4linux-installer ]]; then logo=$entry; fi
+    grep -Fqx "Icon=$logo" "$apps/$entry.desktop"
 done
 grep -Fq ' launch --manager' "$apps/droid4linux.desktop"
 grep -Fq ' launch --default' "$apps/droid4linux-default.desktop"

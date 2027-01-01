@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "installer.h"
 #include "diagnostics.h"
+#include "components.h"
 #include "widgets.h"
 
 #include <QApplication>
@@ -123,7 +124,7 @@ class InstallerWindow : public QDialog {
 public:
     InstallerWindow()
     {
-        setWindowTitle(QCoreApplication::translate("Installer", "droid4linux Setup"));
+        setWindowTitle(QCoreApplication::translate("Installer", "droid4linux Setup") + " " INSTALLER_VERSION);
         setWindowIcon(QIcon(":/logo.png"));
         setModal(true);
         resize(700, 620);
@@ -180,6 +181,7 @@ public:
 protected:
     void reject() override
     {
+        if (!installPage->isEnabled()) return;
         if (worker && (operation == Operation::Install || operation == Operation::Update)) {
             worker->requestInterruption();
             cancelButton->setEnabled(false);
@@ -192,6 +194,7 @@ protected:
 
     void closeEvent(QCloseEvent *event) override
     {
+        if (!installPage->isEnabled()) { event->ignore(); return; }
         if (worker && (operation == Operation::Install || operation == Operation::Update)) {
             reject();
             event->ignore();
@@ -307,6 +310,33 @@ private:
         recheckButton->setEnabled(false);
         systemLayout->addWidget(recheckButton);
         layout->addWidget(systemCard);
+        auto *packages = new QPushButton(QCoreApplication::translate("Installer","Install Linux components…"),installPage);
+        layout->addWidget(packages,0,Qt::AlignRight);
+        connect(packages,&QPushButton::clicked,this,[this] {
+            auto args=components(true);
+            if (args.isEmpty()) {
+                QMessageBox::information(this,"droid4linux",QCoreApplication::translate("Installer","Unsupported distribution. See the installation guide."));
+                return;
+            }
+            auto message=QCoreApplication::translate("Installer","Install these packages with your distribution's package manager? This may also install or update dependencies.");
+            if (QMessageBox::question(this,"droid4linux",message+"\n\n"+args.join(" "),
+                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+            installPage->setEnabled(false);
+            scanNote->setText(QCoreApplication::translate("Installer","Installing components…"));
+            auto *process=new QProcess(this);
+            auto done=[this,process](bool ok) {
+                process->deleteLater();
+                installPage->setEnabled(true);
+                if (!ok) QMessageBox::warning(this,"droid4linux",
+                    QCoreApplication::translate("Installer","Installation failed or cancelled. Try the components command in a terminal.")+
+                    "\n"+QString::fromUtf8(process->readAllStandardError()).right(480));
+                startScan();
+            };
+            connect(process,&QProcess::finished,this,[done](int code,QProcess::ExitStatus status){done(!code && status==QProcess::NormalExit);});
+            connect(process,&QProcess::errorOccurred,this,[done](QProcess::ProcessError e){if(e==QProcess::FailedToStart)done(false);});
+            const auto command=args.takeFirst();
+            process->start(command,args);
+        });
 
         layout->addStretch(1);
         auto *footer = new QHBoxLayout;
@@ -579,7 +609,6 @@ private:
         opt.memory = report.memory;
         opt.cores = report.cores;
         opt.venus = false;
-        opt.separate = report.separate;
         beginOperation(opt);
     }
 

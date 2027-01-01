@@ -16,6 +16,7 @@ app=$stage/AppDir
 mkdir -p "$app/usr/bin" "$(dirname "$out")"
 install -m755 "$binary" "$app/usr/bin/$name"
 strip --strip-unneeded "$app/usr/bin/$name"
+bash "$(dirname "$0")/runtime.sh" "$app/usr/bin" "${EMULATOR_BINARY:?Set EMULATOR_BINARY to the bundled emulator}"
 ln -s "usr/bin/$name" "$app/AppRun"
 install -m644 "$(dirname "$0")/logo.png" "$app/$name.png"
 cat > "$app/$name.desktop" <<DESKTOP

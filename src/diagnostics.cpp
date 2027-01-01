@@ -76,15 +76,16 @@ Report diagnose() {
     const QString memory = readFile("/proc/meminfo");
     const double available = capture(memory, R"(MemAvailable:\s*(\d+))").toDouble() / 1048576;
     const double total = capture(memory, R"(MemTotal:\s*(\d+))").toDouble() / 1048576;
+    r.totalGiB = int(total);
     r.availableGiB = int(available);
     r.memory = qBound(2, r.availableGiB / 2, 4);
-    r.cpuCount = QThread::idealThreadCount();
-    r.cores = qBound(2, r.cpuCount / 2, 4);
+    r.cpuCount = qMax(1,QThread::idealThreadCount());
+    r.cores = qBound(1, r.cpuCount / 2, 4);
     r.checks << Check{QCoreApplication::translate("Installer", "Memory"), available < 2 ? Check::Error : available < 4 ? Check::Warning : Check::Pass,
         QString(QCoreApplication::translate("Installer", "%1 GiB available of %2 GiB")).arg(available, 0, 'f', 1).arg(total, 0, 'f', 1),
         QCoreApplication::translate("Installer", "Close memory-intensive applications before booting. The guest needs at least 2 GiB. Leave memory for Linux.")};
     r.checks << Check{QCoreApplication::translate("Installer", "Processor"), r.cpuCount >= 4 ? Check::Pass : Check::Warning,
-        QString(QCoreApplication::translate("Installer", "%1 logical CPUs")).arg(r.cpuCount), QCoreApplication::translate("Installer", "Start with half of your logical CPUs, up to four. The VM accepts 2–16 vCPUs.")};
+        QString(QCoreApplication::translate("Installer", "%1 logical CPUs")).arg(r.cpuCount), QCoreApplication::translate("Installer", "Start with half of your logical CPUs, up to four. The VM accepts 1–16 vCPUs.")};
     QDir dir(baseDir());
     while (!dir.exists() && !dir.isRoot())
         dir = QDir(QFileInfo(dir.absolutePath()).absolutePath());
@@ -115,15 +116,16 @@ Report diagnose() {
     r.checks << Check{"Vulkan", r.venus ? Check::Pass : Check::Warning,
         r.venus ? QCoreApplication::translate("Installer", "Venus available for testing") : QCoreApplication::translate("Installer", "Venus unavailable"),
         QCoreApplication::translate("Installer", "Use VirGL first. Host Vulkan support does not guarantee guest Vulkan. Check vulkaninfo --summary and the vendor's Vulkan driver.")};
-    r.separate = qEnvironmentVariableIsEmpty("DISPLAY") || qgetenv("QT_QPA_PLATFORM").startsWith("wayland");
-    const bool noDisplay = qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+    const bool noDisplay = qEnvironmentVariableIsEmpty("DISPLAY");
     r.checks << Check{QCoreApplication::translate("Installer", "Display"), noDisplay ? Check::Warning : Check::Pass,
-        noDisplay ? QCoreApplication::translate("Installer", "No graphical session") : r.separate ? QCoreApplication::translate("Installer", "Separate SDL window") : QCoreApplication::translate("Installer", "X11 / XWayland embedding"),
-        QCoreApplication::translate("Installer", "Launch from a graphical session. Use a separate window on native Wayland or if embedding does not work.")};
-    for (const QString &name : {QString("bsdtar"), QString("curl"), QString("adb")}) {
-        const auto path = QStandardPaths::findExecutable(name);
+        noDisplay ? QCoreApplication::translate("Installer", "No graphical session") : QCoreApplication::translate("Installer", "X11 / XWayland embedding"),
+        QCoreApplication::translate("Installer", "Enable X11 or XWayland for the integrated player.")};
+    for (const QString &name : {QString("bsdtar"), QString("curl"), QString("adb"), QString("qemu-img"), QString("mke2fs")}) {
+        auto path = QStandardPaths::findExecutable(name);
+        if (path.isEmpty() && name=="mke2fs") path=QStandardPaths::findExecutable(name,{"/usr/sbin","/sbin"});
         r.checks << Check{name, !path.isEmpty() ? Check::Pass : name == "bsdtar" ? Check::Error : Check::Warning,
             path.isEmpty() ? QCoreApplication::translate("Installer", "Not found") : path,
+            name=="qemu-img" || name=="mke2fs" ? QCoreApplication::translate("Installer","Install QEMU tools and e2fsprogs to create Android disks.") :
             name == "adb" ? QCoreApplication::translate("Installer", "Install Android Platform Tools and put adb on PATH for boot detection and Launcher3 setup.") :
             name == "curl" ? QCoreApplication::translate("Installer", "Install curl for downloads and GitHub updates. Local ISOs work offline.") :
             QCoreApplication::translate("Installer", "Install bsdtar from libarchive to read Bliss OS images.")};
@@ -145,7 +147,7 @@ QString Report::describe() const {
         if (c.level != Check::Pass)
             lines << "  " + c.advice;
     }
-    lines << QString(QCoreApplication::translate("Installer", "Recommended: --memory %1 --cores %2 --graphics virgl%3")).arg(memory).arg(cores).arg(separate ? " --separate" : "");
+    lines << QString(QCoreApplication::translate("Installer", "Recommended: --memory %1 --cores %2 --graphics virgl")).arg(memory).arg(cores);
     return lines.join('\n');
 }
 
