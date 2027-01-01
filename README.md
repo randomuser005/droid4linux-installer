@@ -105,6 +105,8 @@ Alternative installation commands select GApps explicitly or use a trusted local
 
 ## Images and updates
 
+![Installed version and GitHub release check](docs/updates.png)
+
 The [Bliss OS archive](https://blissos.org/download.html) provides unsupported snapshots. The installer offers [16.9.7 FOSS](https://sourceforge.net/projects/blissos-x86/files/Official/BlissOS16/FOSS/Generic/Bliss-v16.9.7-x86_64-OFFICIAL-foss-20241011.iso/download) without Google Play Services and [16.9.7 GApps](https://sourceforge.net/projects/blissos-x86/files/Official/BlissOS16/Gapps/Generic/Bliss-v16.9.7-x86_64-OFFICIAL-gapps-20241011.iso/download) with Google Play Services. The installer verifies downloaded images against pinned SHA-256 values. For manual imports, verify the source and checksum yourself. No ISO or Google package is bundled.
 
 **Migrating from an older emulator AppImage** requires running the new installer once. Choose your current ISO or edition and reinstall. The new release uses a regular Linux executable. Existing profiles and disks are kept.
