@@ -150,7 +150,7 @@ install -m755 ../droid4linux/build/droid4linux dist/droid4linux-linux-x86_64
 strip --strip-unneeded dist/droid4linux-linux-x86_64
 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.3.4
+  -DEMULATOR_BINARY="$PWD/dist/droid4linux-linux-x86_64" -DEMULATOR_VERSION=0.3.6
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 export QT_ROOT=/path/to/Qt/6.8.3/gcc_64
